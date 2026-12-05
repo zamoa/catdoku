@@ -361,7 +361,6 @@ const mark = '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" aria-h
 const wrongMark = '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" stroke="#FFFDF5" stroke-width="7"/><path d="m7 7 10 10M17 7 7 17" stroke="#DC143C" stroke-width="4.5"/></svg>';
 const palette = ['#f5cc76','#f4a892','#7acda4','#aeb9ed','#d5b7e4','#f7c2d0','#bcd999','#f3bd91','#7ab5e5','#e8d38d'];
 const colorNames = ['노랑','산호색','민트','남보라','보라','분홍','연두','살구색','하늘색','겨자색'];
-const defaultSeed = 'CAT-089';
 const query = selector => document.querySelector(selector);
 const board = query('#board');
 const seedInput = query('#seed');
@@ -744,10 +743,10 @@ query('#hint').addEventListener('click', () => {
   requestAnimationFrame(() => cells[index]?.classList.add('hinted'));
 });
 query('#difficulty').addEventListener('change', async event => {
-  await start(seed || defaultSeed, true, event.target.value);
+  await start(seed || randomSeed(), true, event.target.value);
 });
 query('#size').addEventListener('change', async event => {
-  await start(seed || defaultSeed, true, difficulty, Number(event.target.value));
+  await start(seed || randomSeed(), true, difficulty, Number(event.target.value));
 });
 query('#seed-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -759,9 +758,12 @@ query('#seed-form').addEventListener('submit', async event => {
   }
   if (value !== seed) await start(value);
 });
-async function randomPuzzle() {
+function randomSeed() {
   const value = crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().padStart(7, '0');
-  return await start(`CAT-${value}`);
+  return `CAT-${value}`;
+}
+function randomPuzzle() {
+  return start(randomSeed());
 }
 query('#random').addEventListener('click', randomPuzzle);
 query('#next').addEventListener('click', async () => {
@@ -778,7 +780,7 @@ query('#mobile-help').addEventListener('click', () => query('#help-dialog').show
 const incomingSeed = new URL(location.href).searchParams.get('seed')?.trim().slice(0, 64);
 const incomingDifficulty = new URL(location.href).searchParams.get('difficulty');
 const incomingSize = Number(new URL(location.href).searchParams.get('size'));
-start(incomingSeed || defaultSeed, false, Object.hasOwn(difficultyNames, incomingDifficulty) ? incomingDifficulty : 'normal', [6, 8, 10].includes(incomingSize) ? incomingSize : 10);
+start(incomingSeed || randomSeed(), false, Object.hasOwn(difficultyNames, incomingDifficulty) ? incomingDifficulty : 'normal', [6, 8, 10].includes(incomingSize) ? incomingSize : 10);
 </script>
 </head>
 <body>
