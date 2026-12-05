@@ -4,9 +4,9 @@
 
 ## 웹에서 플레이
 
-[냥도쿠 실행](https://catdoku-zamoa.downyfennel65.chatgpt.site)
+[냥도쿠 실행](https://zamoa.github.io/catdoku/)
 
-스마트폰과 PC 브라우저에서 접속할 수 있습니다. GitHub 저장소는 비공개로 유지하며, 게임은 Sites를 통해 공개 배포합니다. GitHub에 푸시하는 것만으로 사이트가 자동 갱신되지는 않습니다.
+스마트폰과 PC 브라우저에서 접속할 수 있습니다. 이 저장소는 공개이며, GitHub Pages가 `main` 브랜치의 루트 디렉터리를 배포합니다. `main`에 푸시하면 사이트가 자동 갱신됩니다.
 
 ## 실행
 
