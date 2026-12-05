@@ -55,6 +55,9 @@ h1 span{color:#cc623b;padding-left:3px}
 .cell:hover{filter:brightness(.955);box-shadow:inset 0 0 0 2px #65403140}
 .cell svg{width:67%;height:67%;pointer-events:none}
 .cell.marked svg{width:55%;height:55%;opacity:1}
+.cell.auto-marked svg{width:46%;height:46%;opacity:.7}
+.auto-x{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.auto-x input{flex:none;width:17px;height:17px;margin:0;padding:0;accent-color:var(--orange)}
 .cell.wrong svg{width:62%;height:62%}
 .cell.wrong{box-shadow:inset 0 0 0 2px #dc143c}
 @media(hover:hover) and (pointer:fine){
@@ -332,6 +335,11 @@ const board = query('#board');
 const seedInput = query('#seed');
 const status = query('#status');
 const result = query('#result');
+const autoMarkInput = query('#auto-mark');
+const autoMarkKey = 'catdoku:auto-mark';
+try {
+  autoMarkInput.checked = localStorage.getItem(autoMarkKey) === 'true';
+} catch {}
 document.querySelectorAll('[data-icon]').forEach(element => {
   element.innerHTML = icon(element.dataset.icon);
 });
@@ -404,7 +412,7 @@ async function start(newSeed, syncUrl = true, newDifficulty = difficulty, newSiz
   if (generating) return;
   generating = true;
   board.setAttribute('aria-busy', 'true');
-  const controls = ['#size', '#difficulty', '#seed', '#seed-form button', '#random', '#undo', '#hint', '#reset'];
+  const controls = ['#size', '#difficulty', '#seed', '#seed-form button', '#random', '#undo', '#hint', '#reset', '#auto-mark'];
   controls.forEach(selector => { query(selector).disabled = true; });
   gesture = null;
   lastTap = null;
@@ -467,14 +475,18 @@ async function start(newSeed, syncUrl = true, newDifficulty = difficulty, newSiz
   return true;
 }
 
+function sharesConstraint(first, second) {
+  const rows = Math.abs(Math.floor(first / SIZE) - Math.floor(second / SIZE));
+  const columns = Math.abs(first % SIZE - second % SIZE);
+  return rows === 0 || columns === 0 || (rows === 1 && columns === 1) ||
+    puzzle.regions[first] === puzzle.regions[second];
+}
+
 function getConflicts(cats) {
   const conflicts = new Set();
   cats.forEach((first, index) => {
     for (const second of cats.slice(index + 1)) {
-      const rows = Math.abs(Math.floor(first / SIZE) - Math.floor(second / SIZE));
-      const columns = Math.abs(first % SIZE - second % SIZE);
-      if (rows === 0 || columns === 0 || (rows === 1 && columns === 1) ||
-          puzzle.regions[first] === puzzle.regions[second]) {
+      if (sharesConstraint(first, second)) {
         conflicts.add(first);
         conflicts.add(second);
       }
@@ -486,18 +498,22 @@ function getConflicts(cats) {
 function render(note = '', announceWin = false) {
   const cats = moves.flatMap((value, index) => value === 1 ? [index] : []);
   const conflicts = getConflicts(cats);
+  const confirmedCats = autoMarkInput.checked ? puzzle.solution.filter(index => moves[index] === 1) : [];
   const won = cats.length === SIZE && !conflicts.size;
   cells.forEach((cell, index) => {
     const value = moves[index];
-    const content = value === 1 ? cat : value === 2 ? mark : value === 3 ? wrongMark : '';
-    if (cell.dataset.value !== String(value)) {
+    const autoMarked = value === 0 && confirmedCats.some(other => sharesConstraint(index, other));
+    const displayValue = autoMarked ? 'auto' : String(value);
+    const content = value === 1 ? cat : value === 2 || autoMarked ? mark : value === 3 ? wrongMark : '';
+    if (cell.dataset.value !== displayValue) {
       cell.innerHTML = content;
-      cell.dataset.value = value;
+      cell.dataset.value = displayValue;
     }
     cell.classList.toggle('marked', value === 2);
+    cell.classList.toggle('auto-marked', autoMarked);
     cell.classList.toggle('wrong', value === 3);
     cell.classList.toggle('conflict', conflicts.has(index));
-    const state = value === 1 ? '고양이' : value === 2 ? '빈칸 표시' : value === 3 ? '오답, 크림슨 X 표시' : '비어 있음';
+    const state = value === 1 ? '고양이' : value === 2 ? '빈칸 표시' : value === 3 ? '오답, 크림슨 X 표시' : autoMarked ? '자동 X 표시' : '비어 있음';
     cell.setAttribute('aria-label', `${Math.floor(index / SIZE) + 1}행 ${index % SIZE + 1}열, ${colorNames[puzzle.regions[index]]}, ${state}${conflicts.has(index) ? ', 규칙 충돌' : ''}`);
   });
 
@@ -657,6 +673,12 @@ board.addEventListener('keydown', event => {
   setFocus(next);
 });
 
+autoMarkInput.addEventListener('change', () => {
+  try {
+    localStorage.setItem(autoMarkKey, String(autoMarkInput.checked));
+  } catch {}
+  if (cells && !generating) render();
+});
 query('#undo').addEventListener('click', () => {
   if (generating) return;
   lastTap = null;
@@ -743,6 +765,7 @@ start(incomingSeed || defaultSeed, false, Object.hasOwn(difficultyNames, incomin
         <div id="board" class="board" role="group" aria-label="10행 10열 퍼즐 보드" aria-describedby="input-help"></div>
         <p class="input-help" id="input-help">클릭·탭: X 표시 / 더블클릭·두 번 탭: 고양이<br>드래그·손가락으로 쓸기: X 표시·지우기<br>오답은 크림슨 X로 표시해요. 되돌려도 틀린 횟수는 유지돼요.<br>키보드: 방향키로 이동, Enter·Space로 X, C로 고양이, Delete로 지우기</p>
         <div class="controls">
+          <label class="auto-x"><input type="checkbox" id="auto-mark">자동 X 표시</label>
           <span class="control-space"></span>
           <button id="undo" class="tool icon-button" aria-label="되돌리기" title="되돌리기"><span data-icon="undo"></span></button>
           <button id="hint" class="tool icon-button hint" aria-label="힌트" title="힌트"><span data-icon="bulb"></span></button>
