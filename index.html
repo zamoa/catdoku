@@ -80,6 +80,13 @@ h1 span{color:#cc623b;padding-left:3px}
 .tool svg{width:17px;height:17px}
 .icon-button{width:41px;padding:0}
 .hint{color:#986412;background:#fff2d7;border-color:#f2e0bb}
+#hint-dialog{width:370px;text-align:start;padding:20px}
+.hint-preview{display:grid;gap:2px;width:min(100%,260px);margin:12px auto}
+.hint-preview span{aspect-ratio:1;display:grid;place-items:center;border-radius:4px}
+.hint-preview svg{width:75%;height:75%}
+.hint-preview .hint-source{box-shadow:inset 0 0 0 2px #80602a}
+.hint-preview .hint-target{box-shadow:inset 0 0 0 2px #3d2a23}
+.hint-preview+.hint-key{text-align:center;font-size:12px}
 .live{font-size:12px;color:#9d462e;margin-top:8px}
 .live:empty{display:none}
 .sidebar{display:grid;grid-template-columns:minmax(0,1fr);gap:17px}
@@ -217,10 +224,11 @@ function growRegions(random) {
   return { regions, sizes };
 }
 
-function findSolutions(regions, limit = 2) {
+function findSolutions(regions, limit = 2, requiredCell = -1) {
   const solutions = [];
   const path = [];
   const all = (1 << SIZE) - 1;
+  const requiredRow = Math.floor(requiredCell / SIZE);
   function visit(row, usedColumns, usedRegions, previousColumn) {
     if (row === SIZE) {
       solutions.push([...path]);
@@ -228,6 +236,7 @@ function findSolutions(regions, limit = 2) {
     }
     const adjacent = previousColumn < 0 ? 0 : (7 << previousColumn) >>> 1;
     let available = all & ~(usedColumns | adjacent);
+    if (row === requiredRow) available &= 1 << (requiredCell % SIZE);
     while (available && solutions.length < limit) {
       const bit = available & -available;
       available ^= bit;
@@ -273,13 +282,17 @@ function balanceRegions(regions, sizes, solution, random, steps = 750) {
   }
 }
 
-// Classify by deductions, never by the hidden solution or region size alone.
-function ratePuzzle(regions) {
-  const groups = [
+function puzzleGroups(regions) {
+  return [
     ...Array.from({ length: SIZE }, (_, row) => Array.from({ length: SIZE }, (_, col) => row * SIZE + col)),
     ...Array.from({ length: SIZE }, (_, col) => Array.from({ length: SIZE }, (_, row) => row * SIZE + col)),
     ...Array.from({ length: SIZE }, (_, region) => regions.flatMap((value, cell) => value === region ? [cell] : [])),
   ];
+}
+
+// Classify by deductions, never by the hidden solution or region size alone.
+function ratePuzzle(regions) {
+  const groups = puzzleGroups(regions);
   const candidates = new Set(Array.from({ length: SIZE * SIZE }, (_, cell) => cell));
   const placed = new Set();
   let usedIntersection = false;
@@ -397,7 +410,7 @@ const difficultyNotes = {
 function generatePuzzleInWorker(seed, level, size) {
   return new Promise((resolve, reject) => {
     const source = `let SIZE = ${size};\n` + makeNeighbors.toString() + '; const neighbors = makeNeighbors();\n' +
-      [seededRandom, growRegions, findSolutions, balanceRegions, ratePuzzle, createPuzzle].map(fn => fn.toString()).join('\n') +
+      [seededRandom, growRegions, findSolutions, balanceRegions, puzzleGroups, ratePuzzle, createPuzzle].map(fn => fn.toString()).join('\n') +
       '\nself.onmessage = ({data}) => { try { self.postMessage({puzzle:createPuzzle(data.seed,data.level)}); } catch(error) { self.postMessage({error:error.message}); } };';
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     let timeout;
@@ -729,18 +742,101 @@ query('#reset').addEventListener('click', () => {
   mistakes = 0;
   render('보드와 틀린 횟수를 초기화했어요.');
 });
+function cellName(index) {
+  return `${Math.floor(index / SIZE) + 1}행 ${index % SIZE + 1}열`;
+}
+
+function groupName(index) {
+  if (index < SIZE) return `${index + 1}행`;
+  if (index < 2 * SIZE) return `${index - SIZE + 1}열`;
+  return `${colorNames[index - 2 * SIZE]} 구역`;
+}
+
+function nextHint() {
+  const placed = moves.flatMap((value, index) => value === 1 ? [index] : []);
+  const wrong = placed.find(index => !puzzle.solution.includes(index));
+  if (wrong !== undefined) {
+    return { value: 0, targets: [wrong], sources: [], title: '잘못 놓인 고양이',
+      reason: `${cellName(wrong)}에 고양이를 놓으면 모든 규칙을 만족하는 배치가 없어요. 이 고양이를 빼고 다시 살펴보세요.` };
+  }
+
+  const candidates = new Set(moves.keys());
+  for (const cell of placed) {
+    const blocked = [...candidates].filter(other => sharesConstraint(cell, other));
+    blocked.forEach(other => candidates.delete(other));
+    const targets = blocked.filter(other => moves[other] === 0);
+    if (!autoMarkInput.checked && targets.length) {
+      return { value: 2, targets, sources: [cell], title: '고양이 주변의 후보 지우기',
+        reason: `${cellName(cell)}에 고양이가 있으므로 같은 행·열·색 구역과 바로 옆 대각선에는 고양이를 놓을 수 없어요.` };
+    }
+  }
+
+  const groups = puzzleGroups(puzzle.regions)
+    .map((cells, index) => ({ cells, name: groupName(index) }))
+    .filter(group => !group.cells.some(cell => moves[cell] === 1));
+  while (true) {
+    const pending = groups.map(group => ({ ...group, cells: group.cells.filter(cell => candidates.has(cell)) }));
+    const single = pending.find(group => group.cells.length === 1);
+    if (single) {
+      return { value: 1, targets: single.cells, sources: [], title: '후보가 한 칸만 남았어요',
+        reason: `${single.name}에는 고양이가 한 마리 필요해요. 규칙을 적용하고 나면 ${cellName(single.cells[0])}만 남으므로 그 칸에 놓을 수 있어요.` };
+    }
+
+    // A group needs one cat. A cell blocked by every candidate in that
+    // group is impossible, even before we know where the cat goes.
+    let eliminated = false;
+    for (const group of pending) {
+      const blocked = [...candidates].filter(cell => !group.cells.includes(cell) &&
+        group.cells.every(other => sharesConstraint(cell, other)));
+      if (!blocked.length) continue;
+      const targets = blocked.filter(cell => moves[cell] === 0);
+      if (targets.length) {
+        return { value: 2, targets, sources: group.cells, title: '어느 쪽이어도 막히는 칸',
+          reason: `${group.name}의 금색 테두리 후보 중 하나에는 고양이가 꼭 들어가요. 어느 후보에 놓더라도 검은 테두리 칸은 같은 행·열·색 구역이거나 바로 옆이라서 지울 수 있어요.` };
+      }
+      blocked.forEach(cell => candidates.delete(cell));
+      eliminated = true;
+      break;
+    }
+    if (!eliminated) {
+      const group = pending.reduce((smallest, current) => current.cells.length < smallest.cells.length ? current : smallest);
+      const possible = group.cells.find(cell => findSolutions(puzzle.regions, 1, cell).length);
+      return { value: 1, targets: [possible], sources: group.cells.filter(cell => cell !== possible), title: '후보마다 끝까지 확인하기',
+        reason: `${group.name}의 후보마다 고양이를 놓았다고 가정하고 나머지 판을 검사했어요. 금색 테두리 칸에서는 규칙을 만족하며 끝까지 채울 수 없고, ${cellName(possible)}에서만 완성할 수 있어요.` };
+    }
+  }
+}
+
+let pendingHint;
+const hintDialog = query('#hint-dialog');
 query('#hint').addEventListener('click', () => {
   if (generating || !puzzle) return;
-  const answer = new Set(puzzle.solution);
-  const wrong = moves.findIndex((value, index) => value === 1 && !answer.has(index));
-  const index = wrong >= 0 ? wrong : puzzle.solution.find(cell => moves[cell] !== 1);
-  if (index === undefined) return;
+  pendingHint = nextHint();
+  query('#hint-title').textContent = pendingHint.title;
+  query('#hint-reason').textContent = pendingHint.reason;
+  query('#hint-key').textContent = pendingHint.sources.length ? '금색 테두리 · 근거   /   검은 테두리 · 적용할 칸' : '검은 테두리 · 적용할 칸';
+  query('#hint-coordinates').textContent = `적용할 칸: ${pendingHint.targets.map(cellName).join(', ')}`;
+  const preview = query('#hint-preview');
+  preview.style.gridTemplateColumns = `repeat(${SIZE}, minmax(0, 1fr))`;
+  preview.replaceChildren(...cells.map((cell, index) => {
+    const tile = document.createElement('span');
+    tile.style.background = palette[puzzle.regions[index]];
+    tile.innerHTML = cell.innerHTML;
+    tile.classList.toggle('hint-source', pendingHint.sources.includes(index));
+    tile.classList.toggle('hint-target', pendingHint.targets.includes(index));
+    return tile;
+  }));
+  hintDialog.showModal();
+});
+query('#apply-hint').addEventListener('click', () => {
+  const { value, targets } = pendingHint;
+  hintDialog.close();
   remember();
-  moves[index] = wrong >= 0 ? 0 : 1;
-  render(wrong >= 0 ? '잘못 놓인 고양이 한 마리를 뺐어요.' : '정답 자리에 고양이 한 마리를 놓았어요.', true);
-  if (!result.open) setFocus(index);
-  cells[index].classList.remove('hinted');
-  requestAnimationFrame(() => cells[index]?.classList.add('hinted'));
+  for (const index of targets) moves[index] = value;
+  render(value === 2 ? `${targets.length}칸에 X를 표시했어요.` : '', true);
+  if (!result.open) setFocus(targets[0]);
+  for (const index of targets) cells[index].classList.remove('hinted');
+  requestAnimationFrame(() => targets.forEach(index => cells[index]?.classList.add('hinted')));
 });
 query('#difficulty').addEventListener('change', async event => {
   await start(seed || randomSeed(), true, event.target.value);
@@ -812,7 +908,7 @@ start(incomingSeed || randomSeed(), !incomingSeed, Object.hasOwn(difficultyNames
           <label class="auto-x"><input type="checkbox" id="auto-mark">자동 X 표시</label>
           <span class="control-space"></span>
           <button id="undo" class="tool icon-button" aria-label="되돌리기" title="되돌리기"><span data-icon="undo"></span></button>
-          <button id="hint" class="tool icon-button hint" aria-label="힌트" title="힌트"><span data-icon="bulb"></span></button>
+          <button id="hint" class="tool hint" aria-haspopup="dialog"><span data-icon="bulb"></span>단계별 힌트</button>
         </div>
         <p class="live" id="status" aria-live="polite"></p>
       </section>
@@ -853,6 +949,17 @@ start(incomingSeed || randomSeed(), !incomingSeed, Object.hasOwn(difficultyNames
       <li>잘못된 자리에 고양이를 놓으면 빨간 X가 표시되고 틀린 횟수가 올라가요.</li>
     </ul>
     <form method="dialog"><button class="primary" autofocus>닫기</button></form>
+  </dialog>
+  <dialog id="hint-dialog" aria-labelledby="hint-title" aria-describedby="hint-reason">
+    <h2 id="hint-title"></h2>
+    <p id="hint-reason"></p>
+    <div class="hint-preview" id="hint-preview" aria-hidden="true"></div>
+    <p class="hint-key" id="hint-key"></p>
+    <p class="sr-only" id="hint-coordinates"></p>
+    <form method="dialog" class="result-buttons">
+      <button class="tool" autofocus>닫기</button>
+      <button class="primary" id="apply-hint" type="button">보드에 적용</button>
+    </form>
   </dialog>
   <dialog id="result">
     <div class="result-icon" data-icon="cat"></div>
