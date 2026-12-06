@@ -780,7 +780,7 @@ query('#mobile-help').addEventListener('click', () => query('#help-dialog').show
 const incomingSeed = new URL(location.href).searchParams.get('seed')?.trim().slice(0, 64);
 const incomingDifficulty = new URL(location.href).searchParams.get('difficulty');
 const incomingSize = Number(new URL(location.href).searchParams.get('size'));
-start(incomingSeed || randomSeed(), false, Object.hasOwn(difficultyNames, incomingDifficulty) ? incomingDifficulty : 'normal', [6, 8, 10].includes(incomingSize) ? incomingSize : 10);
+start(incomingSeed || randomSeed(), !incomingSeed, Object.hasOwn(difficultyNames, incomingDifficulty) ? incomingDifficulty : 'normal', [6, 8, 10].includes(incomingSize) ? incomingSize : 10);
 </script>
 </head>
 <body>
